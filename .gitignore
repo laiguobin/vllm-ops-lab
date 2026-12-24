@@ -1,0 +1,14 @@
+# Python / uv
+.venv/
+__pycache__/
+*.pyc
+
+# 模型权重：体积很大，不放进 Git
+models/
+*.safetensors
+*.gguf
+
+# 日志与本地敏感配置
+logs/
+*.log
+.env
