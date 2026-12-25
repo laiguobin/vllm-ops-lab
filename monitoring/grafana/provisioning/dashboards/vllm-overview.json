@@ -73,7 +73,9 @@
             "uid": "prometheus"
           },
           "expr": "vllm:num_requests_running",
-          "legendFormat": "Running"
+          "legendFormat": "Running",
+          "range": true,
+          "instant": false
         },
         {
           "refId": "B",
@@ -82,15 +84,17 @@
             "uid": "prometheus"
           },
           "expr": "vllm:num_requests_waiting",
-          "legendFormat": "Waiting"
+          "legendFormat": "Waiting",
+          "range": true,
+          "instant": false
         }
       ]
     },
     {
       "id": 2,
       "type": "gauge",
-      "title": "KV Cache Usage",
-      "description": "已使用的 KV Cache 比例（0–1，Grafana 显示为百分比）。",
+      "title": "KV Cache Usage (Peak)",
+      "description": "所选时间范围内 KV Cache 使用率的峰值（0–1，Grafana 显示为百分比）。",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -133,7 +137,7 @@
       "options": {
         "reduceOptions": {
           "calcs": [
-            "lastNotNull"
+            "max"
           ],
           "fields": "",
           "values": false
@@ -151,15 +155,17 @@
             "uid": "prometheus"
           },
           "expr": "max(vllm:kv_cache_usage_perc)",
-          "legendFormat": "KV Cache Usage"
+          "legendFormat": "KV Cache Usage",
+          "range": true,
+          "instant": false
         }
       ]
     },
     {
       "id": 3,
       "type": "gauge",
-      "title": "Prefix Cache Hit Rate",
-      "description": "前缀缓存命中查询的比例。短时间无请求时可能显示 No data。",
+      "title": "Prefix Cache Hit Rate (Peak)",
+      "description": "所选时间范围内前缀缓存命中率的峰值。没有请求时可能显示 0% 或 No data。",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -202,7 +208,7 @@
       "options": {
         "reduceOptions": {
           "calcs": [
-            "lastNotNull"
+            "max"
           ],
           "fields": "",
           "values": false
@@ -219,8 +225,10 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(vllm:prefix_cache_hits_total[1m])) / sum(rate(vllm:prefix_cache_queries_total[1m]))",
-          "legendFormat": "Prefix Cache Hit Rate"
+          "expr": "sum(rate(vllm:prefix_cache_hits_total[$__rate_interval])) / sum(rate(vllm:prefix_cache_queries_total[$__rate_interval]))",
+          "legendFormat": "Prefix Cache Hit Rate",
+          "range": true,
+          "instant": false
         }
       ]
     },
@@ -289,8 +297,10 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(vllm:prompt_tokens_total[1m]))",
-          "legendFormat": "Prompt tok/s"
+          "expr": "sum(rate(vllm:prompt_tokens_total[$__rate_interval]))",
+          "legendFormat": "Prompt tok/s",
+          "range": true,
+          "instant": false
         },
         {
           "refId": "B",
@@ -298,8 +308,10 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(vllm:generation_tokens_total[1m]))",
-          "legendFormat": "Generation tok/s"
+          "expr": "sum(rate(vllm:generation_tokens_total[$__rate_interval]))",
+          "legendFormat": "Generation tok/s",
+          "range": true,
+          "instant": false
         }
       ]
     },
@@ -368,8 +380,10 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (finished_reason) (rate(vllm:request_success_total[1m]))",
-          "legendFormat": "{{finished_reason}}"
+          "expr": "sum by (finished_reason) (rate(vllm:request_success_total[$__rate_interval]))",
+          "legendFormat": "{{finished_reason}}",
+          "range": true,
+          "instant": false
         }
       ]
     },
@@ -438,8 +452,10 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket[1m])))",
-          "legendFormat": "P95"
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket[$__rate_interval])))",
+          "legendFormat": "P95",
+          "range": true,
+          "instant": false
         },
         {
           "refId": "B",
@@ -447,8 +463,10 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.50, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket[1m])))",
-          "legendFormat": "P50"
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket[$__rate_interval])))",
+          "legendFormat": "P50",
+          "range": true,
+          "instant": false
         },
         {
           "refId": "C",
@@ -456,8 +474,10 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(vllm:time_to_first_token_seconds_sum[1m])) / sum(rate(vllm:time_to_first_token_seconds_count[1m]))",
-          "legendFormat": "Mean"
+          "expr": "sum(rate(vllm:time_to_first_token_seconds_sum[$__rate_interval])) / sum(rate(vllm:time_to_first_token_seconds_count[$__rate_interval]))",
+          "legendFormat": "Mean",
+          "range": true,
+          "instant": false
         }
       ]
     },
@@ -526,8 +546,10 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(vllm:inter_token_latency_seconds_bucket[1m])))",
-          "legendFormat": "P95"
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(vllm:inter_token_latency_seconds_bucket[$__rate_interval])))",
+          "legendFormat": "P95",
+          "range": true,
+          "instant": false
         },
         {
           "refId": "B",
@@ -535,8 +557,10 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(vllm:inter_token_latency_seconds_sum[1m])) / sum(rate(vllm:inter_token_latency_seconds_count[1m]))",
-          "legendFormat": "Mean"
+          "expr": "sum(rate(vllm:inter_token_latency_seconds_sum[$__rate_interval])) / sum(rate(vllm:inter_token_latency_seconds_count[$__rate_interval]))",
+          "legendFormat": "Mean",
+          "range": true,
+          "instant": false
         }
       ]
     }
@@ -559,5 +583,5 @@
   "timezone": "browser",
   "title": "vLLM Overview",
   "uid": "vllm-ops-overview",
-  "version": 1
+  "version": 2
 }
