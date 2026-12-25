@@ -40,6 +40,7 @@ vLLM /metrics :8000 → Prometheus :9090 → Grafana :3000
 - 日志保存到 `logs/vllm.log`
 - 可复现压测：并发 1、2、4、8 的 JSON、终端输出和汇总报告
 - 一次真实故障复盘：首次启动时缺少 C 编译器的排查记录
+- 一次可观测性排查：从 Grafana 中 Prefix Cache 命中率 0% 出发，通过原始指标定位到 `block_size=64` 与短 prompt 的关系，并用长 prompt 验证命中
 - Prometheus + Grafana 监控栈：自动发现并抓取 vLLM `/metrics`，预置 7 个面板的 Grafana 仪表盘
 - 通过 Docker Compose 启停监控组件；vLLM 仍保持 WSL 本机部署，不依赖容器运行
 

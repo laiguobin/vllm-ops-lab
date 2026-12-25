@@ -77,12 +77,26 @@ docker compose ps
 观察到的现象：
 
 - **Running / Waiting**：出现了运行和等待请求的尖峰，Waiting 高于 Running，说明服务器端发生了排队。
-- **KV Cache**：所选时间范围内的峰值为 **1.1%**，说明这次短对话负载还没有造成 KV Cache 压力。
+- **KV Cache**：所选时间范围内的峰值为 **1.1%**，说明这次短对话负载还没有造成 KV Cache 压力。启动指标显示共有 1088 个 block、每 block 64 tokens，总容量 69,632 tokens；1.1% 约等于 766 tokens，与短回复场景吻合。
 - **Token Throughput**：生成吞吐峰值约 **650～700 tok/s**，与之前 `vllm bench serve` 在并发 8 下的 658.93 tok/s 基线处于同一量级。
 - **Finished Requests per Second**：完成请求速率峰值约 **10 req/s**，结束原因曲线主要来自 `stop`，没有明显的 `error` 或 `abort` 增长。
 - **TTFT**：负载期间上升到约 **2.0～2.5 秒**，明显高于基准测试中客户端限制并发 8 时的 372ms，说明排队会显著增加用户等待时间。
 - **Inter-Token Latency**：上升至约 **20ms**，高于基准测试并发 8 的平均 TPOT 7.55ms。
-- **Prefix Cache Hit Rate**：即使重复发送相同 prompt，面板峰值仍显示 **0.0%**。这是一项待验证问题，需要用原始计数器确认是前缀缓存未命中、指标含义问题，还是采集/查询方式需要调整。
+- **Prefix Cache Hit Rate**：最初面板峰值显示 **0.0%**，经原始计数器验证后确认是测试 prompt 太短，见下一节。
+
+### 排查记录：Prefix Cache 命中率为什么是 0%
+
+1. 查看 `vllm:cache_config_info`，确认 `enable_prefix_caching="True"`、`block_size="64"`。也就是说自动前缀缓存已开启，并按 64 个 token 的 block 管理。
+2. 先发送两条相同的短请求。`vllm:prefix_cache_queries_total` 从 8140 增加到 8256（+116 = 2 × 58 tokens），但 `hits_total` 始终为 0。原因是每条请求只有 58 个 prompt tokens，小于一个 block 的 64 tokens，没有可复用的完整 block。
+3. 再把同一段文字重复五次，使每条 prompt 达到 174 tokens，并顺序发送两次。`queries_total` 从 8256 增加到 8604（+348 = 2 × 174），`hits_total` 从 0 增加到 128。
+4. 128 = 2 × 64。第二条请求命中了前两个完整 block（128 tokens），最后 46 tokens 不足一个 block，不参与命中。前缀缓存工作正常。
+
+结论：
+
+- `prefix_cache_queries_total` 和 `prefix_cache_hits_total` 的单位是 **token 数**，不是请求数。
+- 自动前缀缓存按完整 block 命中；短于 `block_size` 的 prompt 命中率为 0 是正常行为。
+- `external_prefix_cache_*` 为 0，是因为当前没有配置跨实例的 KV Cache 共享。
+- 第二次请求总耗时从 0.8165 秒变为 0.8065 秒；总时间差异很小，因为 128 个输出 token 的生成时间占主导。前缀缓存的收益应重点看 TTFT 或预填充时间。
 
 ### 为什么这里的数字与基准测试不同
 
