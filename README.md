@@ -2,7 +2,7 @@
 
 在 WSL2 + RTX 3080 12GB 上部署和维护 `Qwen2.5-7B-Instruct-AWQ` 的本地推理服务运维实践项目。
 
-项目目标不是“把命令跑通一次”，而是让服务**可配置、可重复启动、可检查、可停止、有性能基线、有故障记录**。
+项目目标不是“把命令跑通一次”，而是让服务**可配置、可重复启动、可检查、可停止、有性能基线、有故障记录、可实时观测**。
 
 ## 架构
 
@@ -22,6 +22,12 @@ Qwen2.5-7B-Instruct-AWQ（4-bit 量化）
 NVIDIA GeForce RTX 3080 12GB（WSL2 GPU 直通）
 ```
 
+监控数据流：
+
+```text
+vLLM /metrics :8000 → Prometheus :9090 → Grafana :3000
+```
+
 运行环境：Windows 11 + WSL2 Ubuntu 22.04，NVIDIA 驱动 621.47，PyTorch 2.14.0+cu132。
 
 ## 已实现的能力
@@ -34,6 +40,8 @@ NVIDIA GeForce RTX 3080 12GB（WSL2 GPU 直通）
 - 日志保存到 `logs/vllm.log`
 - 可复现压测：并发 1、2、4、8 的 JSON、终端输出和汇总报告
 - 一次真实故障复盘：首次启动时缺少 C 编译器的排查记录
+- Prometheus + Grafana 监控栈：自动发现并抓取 vLLM `/metrics`，预置 7 个面板的 Grafana 仪表盘
+- 通过 Docker Compose 启停监控组件；vLLM 仍保持 WSL 本机部署，不依赖容器运行
 
 ## 目录结构
 
@@ -50,6 +58,16 @@ vllm-ops-lab/
 │   ├── stop-vllm.sh
 │   ├── run-benchmark.sh
 │   └── summarize-benchmarks.py
+├── monitoring/
+│   ├── docker-compose.yml
+│   ├── prometheus/
+│   │   └── prometheus.yml
+│   └── grafana/
+│       └── provisioning/
+│           ├── datasources/prometheus.yml
+│           └── dashboards/
+│               ├── dashboards.yml
+│               └── vllm-overview.json
 ├── benchmarks/
 │   ├── baseline.md
 │   └── results/
@@ -57,7 +75,10 @@ vllm-ops-lab/
 │       └── concurrency-{1,2,4,8}.txt
 └── docs/
     ├── environment.md
-    └── incident-001-missing-c-compiler.md
+    ├── incident-001-missing-c-compiler.md
+    └── images/
+        ├── grafana-overview.png
+        └── prometheus-targets.png
 ```
 
 `logs/`、模型权重和 Python 虚拟环境不会进入 Git。
@@ -99,6 +120,43 @@ curl -s http://127.0.0.1:8000/v1/chat/completions \
 ```
 
 当前服务未设置 API Key，仅用于这台机器上的本地测试，不要直接暴露到公网。
+
+## 可观测性：Prometheus + Grafana
+
+监控组件通过 Docker Desktop 的 WSL2 后端运行，vLLM 仍在 WSL Ubuntu 的本机 Python 环境中运行。
+
+```bash
+cd ~/vllm-ops-lab/monitoring
+docker compose up -d
+docker compose ps
+```
+
+- Prometheus：http://localhost:9090， Targets 页面为 http://localhost:9090/targets
+- Grafana：http://localhost:3000，本地实验账号为 `admin / admin`
+- 仪表盘位置：**Dashboards → vLLM Ops → vLLM Overview**
+
+![Grafana 仪表盘](docs/images/grafana-overview.png)
+
+`docker-compose.yml` 启动两个容器：
+
+- `prom/prometheus:v3.17.0`：每 2 秒抓取 `host.docker.internal:8000/metrics`
+- `grafana/grafana:12.4.2`：自动加载 Prometheus 数据源和仪表盘配置
+
+监控栈使用的端口只绑定在 `127.0.0.1`；默认密码仅适用于本地学习，不应直接暴露到公网。
+
+仪表盘包含七个面板：
+
+| 面板 | 观察内容 |
+|---|---|
+| Running and Waiting Requests | 运行中与排队中的请求数 |
+| KV Cache Usage (Peak) | 所选时间范围内 KV Cache 使用率峰值 |
+| Prefix Cache Hit Rate (Peak) | 前缀缓存命中率峰值 |
+| Token Throughput | Prompt 与生成 token 的每秒速率 |
+| Finished Requests per Second | 按结束原因统计的请求速率 |
+| TTFT | 首 token 延迟的 P50、P95 与均值 |
+| Inter-Token Latency | 相邻输出 token 间隔的 P95 与均值 |
+
+我们使用每轮 20 个并发的聊天请求做了持续负载观察，看到等待请求增加、KV Cache 峰值约 1.1%、TTFT 升至约 2 秒、Inter-Token Latency 升高，但完成原因仍以 `stop` 为主。详细说明、PromQL 查询示例和运维要点见 [`monitoring/README.md`](monitoring/README.md)。
 
 ## 当前服务配置
 
@@ -169,8 +227,9 @@ torch._inductor.exc.InductorError: RuntimeError: Failed to find C compiler.
 
 ## 后续可以继续做的事
 
-- 把 Prometheus 和 Grafana 接入 `/metrics`，采集 GPU、KV Cache、请求队列和延迟指标
 - 在压测时同时记录 GPU 利用率与显存，定位并发 8 之后的瓶颈
+- 接入 DCGM / node exporter，补充 GPU 温度、功耗、显存和主机指标
+- 配置 Alertmanager 告警规则并定义 SLI/SLO
 - 用更真实的 ShareGPT 或业务数据集复测
 - 进行 Docker 镜像化和 Kubernetes 部署练习
 
