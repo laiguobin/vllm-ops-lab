@@ -42,6 +42,7 @@ vLLM /metrics :8000 → Prometheus :9090 → Grafana :3000
 - 一次真实故障复盘：首次启动时缺少 C 编译器的排查记录
 - 一次可观测性排查：从 Grafana 中 Prefix Cache 命中率 0% 出发，通过原始指标定位到 `block_size=64` 与短 prompt 的关系，并用长 prompt 验证命中
 - Prometheus + Grafana 监控栈：自动发现并抓取 vLLM `/metrics`，预置 7 个面板的 Grafana 仪表盘
+- 两条 Prometheus 告警规则：目标不可用（`VLLMTargetDown`）与请求排队（`VLLMRequestsWaiting`），并完成触发/恢复实测
 - 通过 Docker Compose 启停监控组件；vLLM 仍保持 WSL 本机部署，不依赖容器运行
 
 ## 目录结构
@@ -61,8 +62,10 @@ vllm-ops-lab/
 │   └── summarize-benchmarks.py
 ├── monitoring/
 │   ├── docker-compose.yml
+│   ├── observability-notes.md
 │   ├── prometheus/
-│   │   └── prometheus.yml
+│   │   ├── prometheus.yml
+│   │   └── alerts.yml
 │   └── grafana/
 │       └── provisioning/
 │           ├── datasources/prometheus.yml
@@ -75,9 +78,13 @@ vllm-ops-lab/
 │       ├── concurrency-{1,2,4,8}.json
 │       └── concurrency-{1,2,4,8}.txt
 └── docs/
+    ├── ai-infra-glossary.md
     ├── environment.md
     ├── incident-001-missing-c-compiler.md
     └── images/
+        ├── alert-waiting-firing.png
+        ├── alert-waiting-pending.png
+        ├── alerts-inactive.png
         ├── grafana-overview.png
         └── prometheus-targets.png
 ```
@@ -159,6 +166,13 @@ docker compose ps
 
 我们使用每轮 20 个并发的聊天请求做了持续负载观察，看到等待请求增加、KV Cache 峰值约 1.1%、TTFT 升至约 2 秒、Inter-Token Latency 升高，但完成原因仍以 `stop` 为主。详细说明、PromQL 查询示例和运维要点见 [`monitoring/README.md`](monitoring/README.md)。
 
+告警规则位于 [`monitoring/prometheus/alerts.yml`](monitoring/prometheus/alerts.yml)：
+
+- `VLLMTargetDown`：`up{job="vllm"} == 0` 持续 30 秒 → critical
+- `VLLMRequestsWaiting`：`vllm:num_requests_waiting > 0` 持续 15 秒 → warning
+
+两条规则都完成了 `Inactive → Pending → Firing → Inactive` 的实测；当前告警只在 Prometheus 页面显示，尚未连接 Alertmanager 发送外部通知。
+
 ## 当前服务配置
 
 | 参数 | 值 | 作用 |
@@ -218,6 +232,10 @@ torch._inductor.exc.InductorError: RuntimeError: Failed to find C compiler.
 
 完整排查过程、时间线和改进项见 [`docs/incident-001-missing-c-compiler.md`](docs/incident-001-missing-c-compiler.md)。
 
+## 学习词汇表
+
+AI Infra 常用名词（TTFT、P95、KV Cache、PagedAttention、投机解码、CUDA、Docker、Kubernetes、SLI/SLO 等）的通俗解释见 [`docs/ai-infra-glossary.md`](docs/ai-infra-glossary.md)。
+
 ## 排错速记
 
 - 只看到 `Engine core initialization failed` 时，要继续向上找第一条 `Traceback` 或真实异常
@@ -230,7 +248,7 @@ torch._inductor.exc.InductorError: RuntimeError: Failed to find C compiler.
 
 - 在压测时同时记录 GPU 利用率与显存，定位并发 8 之后的瓶颈
 - 接入 DCGM / node exporter，补充 GPU 温度、功耗、显存和主机指标
-- 配置 Alertmanager 告警规则并定义 SLI/SLO
+- 接入 Alertmanager 发送告警通知，并定义 SLI/SLO
 - 用更真实的 ShareGPT 或业务数据集复测
 - 进行 Docker 镜像化和 Kubernetes 部署练习
 

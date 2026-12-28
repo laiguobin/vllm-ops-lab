@@ -26,9 +26,11 @@ Compose 中的 `extra_hosts` 将 `host.docker.internal` 映射到宿主机网关
 
 - `docker-compose.yml`：定义 Prometheus、Grafana 容器、端口、数据卷和自动配置目录
 - `prometheus/prometheus.yml`：每 2 秒抓取 Prometheus 自身和 vLLM 的指标
+- `prometheus/alerts.yml`：Prometheus 告警规则
 - `grafana/provisioning/datasources/prometheus.yml`：自动配置 Prometheus 数据源
 - `grafana/provisioning/dashboards/dashboards.yml`：让 Grafana 从 JSON 文件自动加载仪表盘
 - `grafana/provisioning/dashboards/vllm-overview.json`：vLLM Overview 仪表盘
+- `observability-notes.md`：PromQL 与告警练习笔记
 
 ## 启动与访问
 
@@ -122,6 +124,41 @@ docker compose down
 - `down -v`：连同 Prometheus、Grafana 的数据卷一起删除，**会清空历史监控数据**
 
 如果改了 Grafana provisioning 下的 YAML 数据源配置，需要 `docker compose restart grafana` 才会重新加载；仪表盘 JSON 通常会在 30 秒内自动刷新。
+
+## 告警规则
+
+`prometheus/alerts.yml` 定义了以下两条规则：
+
+| 告警 | 条件 | for | 级别 | 含义 |
+|---|---|---|---|---|
+| `VLLMTargetDown` | `up{job="vllm"} == 0` | 30s | critical | Prometheus 连续 30 秒抓不到 vLLM 的 `/metrics` |
+| `VLLMRequestsWaiting` | `vllm:num_requests_waiting > 0` | 15s | warning | vLLM 等待队列连续 15 秒有请求 |
+
+告警状态：
+
+```text
+Inactive → Pending → Firing → Inactive
+```
+
+- `Pending`：条件已满足，但还没持续满 `for` 指定的时间
+- `Firing`：条件持续满足并正式触发
+- `/rules` 查看所有规则的状态，`/alerts` 查看正在活跃的告警
+- 当前没有接入 Alertmanager，所以告警不会发送外部通知，只在 Prometheus 页面显示
+
+校验、重载和查看：
+
+```bash
+docker compose exec prometheus promtool check rules /etc/prometheus/alerts.yml
+docker compose restart prometheus
+```
+
+然后访问 http://localhost:9090/rules 。
+
+实测时停止 vLLM，约 30 秒后 `VLLMTargetDown` 进入 Firing，重新启动 vLLM 后回到 Inactive。使用 20 路并行负载持续发送请求时，`VLLMRequestsWaiting` 在等待数约 12、持续 15 秒后进入 Firing，负载结束后回到 Inactive。
+
+![等待请求告警 Firing](../docs/images/alert-waiting-firing.png)
+
+![规则恢复 Inactive](../docs/images/alerts-inactive.png)
 
 ## 网络与安全说明
 

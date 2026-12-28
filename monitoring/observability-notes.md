@@ -73,8 +73,46 @@ histogram_quantile(0.95, sum by (le) (rate(vllm:time_to_first_token_seconds_buck
 4. 先查 `/metrics` 原始值，再查 Prometheus，最后查 Grafana；逐层缩小范围。
 5. 看数据前先确认指标类型：Gauge、Counter 还是 Histogram。
 
-## 5. 下一步
+## 5. 告警规则实验
 
-- 写第一条“服务不可用”告警规则：`up{job="vllm"} == 0`
-- 写第二条“请求排队”告警规则：`vllm:num_requests_waiting > 0`
-- 理解告警状态和 `for` 持续时间，并用停止 vLLM 的方式触发告警
+告警规则位于 `monitoring/prometheus/alerts.yml`，通过 `promtool check rules` 校验。
+
+### 5.1 VLLMTargetDown
+
+```promql
+up{job="vllm"} == 0
+```
+
+- `for: 30s`，`severity: critical`
+- 含义：Prometheus 连续 30 秒无法抓取 vLLM 指标
+- 实测过程：停止 vLLM → 约几秒后进入 **Pending** → 持续满足条件后进入 **Firing** → 启动 vLLM 后回到 **Inactive**
+- 告警标签中可以看到 `alertname`、`environment="wsl-local"`、`instance="host.docker.internal:8000"`、`job="vllm"`、`severity="critical"`
+
+### 5.2 VLLMRequestsWaiting
+
+```promql
+vllm:num_requests_waiting > 0
+```
+
+- `for: 15s`，`severity: warning`
+- 含义：vLLM 的等待请求数连续 15 秒大于 0
+- 用 20 路并行、总计约 300 条请求触发；服务端 `max-num-seqs=8`，其余请求在队列中等待
+- 实测：等待期间页面显示 Pending（等待数约 12）→ Firing（Active Since 20.58s，值 12）→ 负载结束后回到 Inactive
+
+![等待请求告警 Firing](../docs/images/alert-waiting-firing.png)
+
+### 5.3 告警生命周期
+
+```text
+Inactive → Pending → Firing → Inactive
+条件不成立   条件已成立   连续满足 for 时长   条件恢复
+```
+
+- `for` 的作用是避免瞬时抖动误报；没有达到持续时间时停留在 Pending
+- 告警状态可在 Prometheus 的 `/rules` 和 `/alerts` 页面查看
+- 目前尚未接入 Alertmanager，因此告警只在 Prometheus 页面显示，不会发送邮件或聊天通知
+
+## 6. 下一步
+
+- 了解 GPU 指标导出器（DCGM exporter 等）
+- 定义更明确的 SLI/SLO，并考虑接入 Alertmanager 通知

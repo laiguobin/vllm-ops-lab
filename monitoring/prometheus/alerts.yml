@@ -1,0 +1,22 @@
+groups:
+  - name: vllm-alerts
+    rules:
+      - alert: VLLMTargetDown
+        expr: up{job="vllm"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          service: vllm
+        annotations:
+          summary: "vLLM 指标抓取目标不可用"
+          description: "Prometheus 已连续 30 秒无法抓取 {{ $labels.instance }} 的 /metrics。请检查 vLLM 进程和 /health。"
+
+      - alert: VLLMRequestsWaiting
+        expr: vllm:num_requests_waiting > 0
+        for: 15s
+        labels:
+          severity: warning
+          service: vllm
+        annotations:
+          summary: "vLLM 有请求在等待调度"
+          description: "vLLM 的等待请求数已连续 15 秒大于 0（模型 {{ $labels.model_name }}）。请检查并发和 GPU 负载。"
